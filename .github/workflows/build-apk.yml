@@ -21,8 +21,8 @@ jobs:
       - name: Capacitor Android
         run: |
           npx cap add android
-          sed -i -E 's/versionCode [0-9]+/versionCode 5/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]*"/versionName "1.4"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 6/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]*"/versionName "1.5"/' android/app/build.gradle
           # Camera + mic permissions
           python3 - << 'PY'
           import pathlib
@@ -31,15 +31,34 @@ jobs:
           s=s.replace('<application', perms+'<application',1)
           p.write_text(s)
           # Native MediaSaver plugin (Gallery save) + camera/mic runtime permission
-          import glob, shutil
-          dest=pathlib.Path('android/app/src/main/java/com/divinelove/livestream')
-          dest.mkdir(parents=True, exist_ok=True)
+          # NOTE: Capacitor 7 generates an EMPTY MainActivity (just
+          # "public class MainActivity extends BridgeActivity {}") with no
+          # onCreate() at all, so replacing 'super.onCreate(...)' silently
+          # did nothing and the assert failed the v1.4 CI. Handle both shapes:
+          # inject into an existing onCreate, or add a whole onCreate method.
+          import glob, re, shutil
+          candidates=sorted(glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True))
+          assert candidates, 'MainActivity.java nahi mili!'
+          ma=pathlib.Path(candidates[0]); dest=ma.parent
           for f in glob.glob('native/*.java'):
               shutil.copy(f, dest/pathlib.Path(f).name)
-          ma=dest/'MainActivity.java'; ms=ma.read_text()
-          if 'MediaSaverPlugin' not in ms:
-              ms=ms.replace('super.onCreate(savedInstanceState);',
-                  'registerPlugin(MediaSaverPlugin.class);'+chr(10)+'        super.onCreate(savedInstanceState);'+chr(10)+'        requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 7101);',1)
+          ms=ma.read_text()
+          if 'registerPlugin(MediaSaverPlugin.class)' not in ms:
+              if 'import android.os.Bundle;' not in ms:
+                  ms=re.sub(r'(package\s+[\w.]+;)', r'\1'+chr(10)+'import android.os.Bundle;', ms, count=1)
+              if 'super.onCreate(savedInstanceState);' in ms:
+                  ms=ms.replace('super.onCreate(savedInstanceState);',
+                      'registerPlugin(MediaSaverPlugin.class);'+chr(10)+'        super.onCreate(savedInstanceState);'+chr(10)+'        requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 7101);',1)
+              else:
+                  method=(chr(10)+'    @Override'+chr(10)
+                      +'    public void onCreate(Bundle savedInstanceState) {'+chr(10)
+                      +'        registerPlugin(MediaSaverPlugin.class);'+chr(10)
+                      +'        super.onCreate(savedInstanceState);'+chr(10)
+                      +'        requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 7101);'+chr(10)
+                      +'    }'+chr(10))
+                  idx=ms.rfind('}')
+                  assert idx!=-1, 'MainActivity.java me class closing brace nahi mila!'
+                  ms=ms[:idx]+method+ms[idx:]
               ma.write_text(ms)
           print(ma.read_text())
           assert 'registerPlugin(MediaSaverPlugin.class)' in ma.read_text(), 'MediaSaverPlugin register nahi hua!'
