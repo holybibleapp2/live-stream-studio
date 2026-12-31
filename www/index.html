@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="hi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Live Stream Studio v1.6</title>
+<title>Live Stream Studio v1.7</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0f14;color:#fff;font-family:system-ui,sans-serif}
 header{padding:10px 14px;display:flex;justify-content:space-between;align-items:center;background:#161a22;position:sticky;top:0;z-index:50}
@@ -46,7 +46,7 @@ input[type=range]{padding:6px 0}input[type=color]{height:48px;padding:4px}
 small{color:#98a3b8;line-height:1.45}
 a{color:#ffd977}
 </style></head><body>
-<header><div><b>🎥 Live Stream Studio</b> <small>v1.6</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
+<header><div><b>🎥 Live Stream Studio</b> <small>v1.7</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
 
 <div id="stageWrap"><div id="stage">
 <video class="cam" id="cam" autoplay playsinline muted disablepictureinpicture disableremoteplayback></video>
@@ -176,13 +176,13 @@ a{color:#ffd977}
 <div class="row"><button class="red" onclick="confirmExit()">Haan, Band Karo</button>
 <button class="sec" onclick="hideExit()">Nahi, Wapas</button></div>
 </div></div>
-<canvas id="recCanvas" width="1280" height="720" style="display:none"></canvas>
+<canvas id="recCanvas" width="1280" height="720" style="position:fixed;left:-9999px;top:0;width:128px;height:72px;opacity:0;pointer-events:none"></canvas>
 <script>
 const $=id=>document.getElementById(id);
 let facing='environment',stream=null,rotation=0,flashOn=false,muted=false;
 let liveOn=false,liveStart=0,liveInt=null;
 let recorder=null,recChunks=[],recStart=0,recInt=null,recDrawInt=null,audioCtx=null,analyser=null,meterSrc=null,meterRAF=null;
-let recStream=null,recMime='',savingRec=false,lastSavePromise=null,recStopResolve=null,lastRecUri='',camStarting=false,camIntentionalStop=false;
+let recStream=null,recMime='',savingRec=false,recStarting=false,recStopping=false,recBytes=0,recTrack=null,lastSavePromise=null,recStopResolve=null,lastRecUri='',camStarting=false,camIntentionalStop=false;
 let camStartPromise=null,activeFacing='',activeQuality='',hwZoom=null,zoomTimer=null,lastHwZoom=0,camRestarts=[],stableTimer=null;
 let introActive=false,introToken=0,introPlayPromise=null,introUrl='';
 const saved=JSON.parse(localStorage.getItem('lss13')||localStorage.getItem('lss12')||localStorage.getItem('lss11')||'{}');
@@ -631,9 +631,22 @@ function drawFrame(){
   const x=W-((Date.now()%dur)/dur)*(W+tw);
   ctx.fillText(txt,x,H-16);
  }
+ // Har drawn frame recorder ko haath se bhejo — captureStream(30) hidden/
+ // offscreen canvas par Android WebView me frames rok deta tha, isliye
+ // lambi recording bhi Gallery me sirf 0:03 ki dikhti thi.
+ if(recTrack&&recTrack.requestFrame)try{recTrack.requestFrame()}catch(e){}
 }
 function toggleRec(){(recorder&&recorder.state=='recording')?stopRec():startRec()}
 async function startRec(){
+ // Double-recorder race hi 0:03 wali recording ki asli wajah thi:
+ // "Live + Recording Saath" me startLive ka autoRec (300ms) aur toggleBoth
+ // ka seedha startRec dono chal jate the; pehla recorder abhi camera ka
+ // wait kar raha hota tha isliye state check pass ho jata, phir DO recorder
+ // ek hi recChunks me likhte the — file me do MP4 stream ghus jate aur
+ // player pehle 3 second par ruk jata. Guard synchronous lagao.
+ if(recStarting||recStopping||(recorder&&recorder.state=='recording'))return;
+ recStarting=true;
+ try{
  if(savingRec){alert('Pehli recording save ho rahi hai, thoda ruko');return}
  if(camStartPromise)await camStartPromise;
  if(!stream&&$('intro').style.display=='none'){const ok=await startCam();if(!ok)return}
@@ -641,35 +654,44 @@ async function startRec(){
  const [w,h]=$('quality').value.split('x').map(Number);
  $('recCanvas').width=w;$('recCanvas').height=h;
  drawFrame();
- recStream=$('recCanvas').captureStream(30);
+ recStream=$('recCanvas').captureStream(0); // manual requestFrame har draw par
+ recTrack=recStream.getVideoTracks()[0]||null;
+ if(recTrack&&!recTrack.requestFrame){recStream=$('recCanvas').captureStream(30);recTrack=recStream.getVideoTracks()[0]||null}
  if(stream)stream.getAudioTracks().forEach(t=>recStream.addTrack(t));
  const candidates=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'];
  const bitrate=h>=1080?8000000:h>=720?5000000:2500000;
- recorder=null;recMime='';
+ let rec=null,mime='';
  for(const m of candidates){
   if(!MediaRecorder.isTypeSupported(m))continue;
-  try{recorder=new MediaRecorder(recStream,{mimeType:m,videoBitsPerSecond:bitrate,audioBitsPerSecond:128000});recMime=m;break}catch(e){}
+  try{rec=new MediaRecorder(recStream,{mimeType:m,videoBitsPerSecond:bitrate,audioBitsPerSecond:128000});mime=m;break}catch(e){}
  }
- if(!recorder){try{recorder=new MediaRecorder(recStream);recMime=recorder.mimeType||'video/webm'}catch(e){alert('Recording shuru nahi hui: '+e.message);return}}
- recChunks=[];
- recorder.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data)};
- recorder.onerror=e=>setStatus('❌ Recording me dikkat: '+((e.error&&e.error.message)||'unknown')+'. Recording Stop karke phir try karo.');
- recorder.onstop=()=>{lastSavePromise=(async()=>{await saveRecording();if(recStopResolve){recStopResolve();recStopResolve=null}})()};
- try{recorder.start(1000)}catch(e){alert('Recording shuru nahi hui: '+e.message);recorder=null;return}
- clearInterval(recDrawInt);recDrawInt=setInterval(drawFrame,33);
+ if(!rec){try{rec=new MediaRecorder(recStream);mime=rec.mimeType||'video/webm'}catch(e){alert('Recording shuru nahi hui: '+e.message);return}}
+ // Local chunks + local recorder: purane (stale) recorder ke event is
+ // recording ki file me kabhi nahi ghusenge.
+ const chunks=[];recChunks=chunks;recBytes=0;recorder=rec;recMime=mime;
+ rec.ondataavailable=e=>{if(recorder===rec&&e.data&&e.data.size){chunks.push(e.data);recBytes+=e.data.size}};
+ rec.onerror=e=>setStatus('❌ Recording me dikkat: '+((e.error&&e.error.message)||'unknown')+'. Recording Stop karke phir try karo.');
+ rec.onstop=()=>{if(recorder!==rec)return;recStopping=false;clearInterval(recDrawInt);recTrack=null;
+  lastSavePromise=(async()=>{await saveRecording(chunks,mime);if(recStopResolve){recStopResolve();recStopResolve=null}})()};
+ try{rec.start(500)}catch(e){alert('Recording shuru nahi hui: '+e.message);recorder=null;recTrack=null;return}
+ clearInterval(recDrawInt);recDrawInt=setInterval(drawFrame,33);drawFrame();
  recStart=Date.now();$('recDot').style.display='block';
  $('recBtn').textContent='⏹ Recording Stop';
  clearInterval(recInt);recInt=setInterval(()=>{let s2=Math.floor((Date.now()-recStart)/1000);$('recTimer').textContent=String(Math.floor(s2/60)).padStart(2,'0')+':'+String(s2%60).padStart(2,'0')},500);
  refreshAwake();refreshBothBtn();
- setStatus('⏺ Recording chal rahi hai ('+(recMime.includes('mp4')?'MP4':'WebM')+') — logo, text, date/time sab aayega. Stop par Gallery me save hogi.');
+ setStatus('⏺ Recording chal rahi hai ('+(mime.includes('mp4')?'MP4':'WebM')+') — logo, text, date/time sab aayega. Stop par Gallery me save hogi.');
+ }finally{recStarting=false}
 }
 function stopRec(){
- if(recorder&&recorder.state=='recording'){
+ if(recorder&&recorder.state=='recording'&&!recStopping){
+  recStopping=true;
   lastSavePromise=new Promise(r=>recStopResolve=r);
-  try{recorder.requestData()}catch(e){}
-  setTimeout(()=>{try{if(recorder&&recorder.state=='recording')recorder.stop()}catch(e){}},250);
+  // requestData()+250ms wala purana race hata diya: seedha stop() karo,
+  // aakhri chunk onstop se pehle apne aap aa jata hai. Draw interval
+  // onstop me band hoga taaki aakhri frame tak video banta rahe.
+  try{recorder.stop()}catch(e){recStopping=false}
  }
- clearInterval(recInt);clearInterval(recDrawInt);$('recDot').style.display='none';
+ clearInterval(recInt);$('recDot').style.display='none';
  $('recBtn').textContent='⏺ Recording Start';refreshAwake();refreshBothBtn();
 }
 
@@ -685,11 +707,51 @@ function capCall(plugin,method,options){
 function capAvailable(){const C=window.Capacitor;return !!(C&&(C.nativePromise||(C.Plugins&&C.Plugins.MediaSaver)))}
 
 function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)})}
-async function saveRecording(){
+// Chrome/WebView ka MP4 fragmented hota hai aur moov me duration 0/adhura
+// rehta hai — Gallery isliye lambi recording ko bhi 0:03 dikha kar wahin
+// rok deta tha. Save se pehle mvhd/tkhd/mdhd duration asli samay se bhar do.
+async function patchMp4Duration(chunks,seconds){
+ try{
+  if(!chunks.length||seconds<1)return chunks;
+  const head=new Uint8Array(await chunks[0].arrayBuffer());
+  const dv=new DataView(head.buffer);
+  const typeAt=o=>String.fromCharCode(head[o],head[o+1],head[o+2],head[o+3]);
+  let patched=false,movieTs=1000;
+  const findTs=(start,end)=>{let o=start;while(o+8<=end){let size=dv.getUint32(o);const type=typeAt(o+4);if(size==1)size=Number(dv.getBigUint64(o+8));else if(size==0)size=end-o;if(size<8)break;if(['moov','trak','mdia'].includes(type))findTs(o+8,Math.min(o+size,end));else if(type=='mvhd'){const v=head[o+8];movieTs=dv.getUint32(o+8+(v==1?20:12))||1000}o+=size}};
+  findTs(0,head.length);
+  const walk=(start,end)=>{
+   let o=start;
+   while(o+8<=end){
+    let size=dv.getUint32(o);const type=typeAt(o+4);
+    if(size==1)size=Number(dv.getBigUint64(o+8));else if(size==0)size=end-o;
+    if(size<8||o+size>end+8)break;
+    if(['moov','trak','mdia'].includes(type))walk(o+8,Math.min(o+size,end));
+    else if(type=='mvhd'||type=='mdhd'){
+     const v=head[o+8],tsOff=o+8+(v==1?20:12),durOff=tsOff+4;
+     const ts=dv.getUint32(tsOff);
+     if(ts>0){if(v==1)dv.setBigUint64(durOff,BigInt(Math.round(seconds*ts)));else dv.setUint32(durOff,Math.round(seconds*ts));patched=true}
+    }else if(type=='tkhd'){
+     const v=head[o+8],durOff=o+8+(v==1?28:20);
+     // tkhd duration movie timescale (mvhd wala) me hota hai.
+     if(v==1)dv.setBigUint64(durOff,BigInt(Math.round(seconds*movieTs)));else dv.setUint32(durOff,Math.round(seconds*movieTs));
+     patched=true;
+    }
+    o+=size;
+   }
+  };
+  walk(0,head.length);
+  if(!patched)return chunks;
+  return [new Blob([head],{type:chunks[0].type})].concat(chunks.slice(1));
+ }catch(e){return chunks}
+}
+async function saveRecording(chunksIn,mimeIn){
  savingRec=true;$('recBtn').disabled=true;
- const mime=(recMime||'video/webm').split(';')[0];
+ const mime=((mimeIn||recMime)||'video/webm').split(';')[0];
  const ext=mime.includes('mp4')?'mp4':'webm';
- const blob=new Blob(recChunks,{type:mime});recChunks=[];
+ const seconds=Math.max(0,(Date.now()-recStart)/1000);
+ let chunks=chunksIn&&chunksIn.length?chunksIn:recChunks;recChunks=[];
+ if(ext=='mp4')chunks=await patchMp4Duration(chunks,seconds);
+ const blob=new Blob(chunks,{type:mime});
  const fileName='Live-Stream-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
  const mb=(blob.size/1048576).toFixed(1);
  if(!blob.size){setStatus('❌ Recording khaali hai, save nahi hui. Camera chalu karke phir recording karo.');savingRec=false;$('recBtn').disabled=false;return}
@@ -705,7 +767,7 @@ async function saveRecording(){
   }
   const r=await capCall('MediaSaver','finishSave',{});
   lastRecUri=r.uri||'';$('lastRecRow').style.display='flex';
-  setStatus('✅ Recording auto-save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
+  setStatus('✅ Recording auto-save ho gayi — '+Math.round(seconds)+' second, '+mb+' MB. Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
  }catch(e1){
   // 2) Fallback: Filesystem me likh kar MediaSaver se Gallery, warna Share
   try{
@@ -718,7 +780,7 @@ async function saveRecording(){
    const uriRes=await capCall('Filesystem','getUri',{path,directory:'DATA'});
    lastRecUri=uriRes.uri;$('lastRecRow').style.display='flex';
    const r=await capCall('MediaSaver','saveToGallery',{path:lastRecUri,fileName,mimeType:mime});
-   setStatus('✅ Recording auto-save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
+   setStatus('✅ Recording auto-save ho gayi — '+Math.round(seconds)+' second, '+mb+' MB. Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
   }catch(e2){
    $('lastRecRow').style.display='flex';
    setStatus('⚠ Auto-save nahi hua: '+((e2&&e2.message)||e2||(e1&&e1.message)||e1)+'. Neeche "Share / Save" button dabakar recording Gallery/Files me save kar lo.');

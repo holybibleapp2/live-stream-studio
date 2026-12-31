@@ -1,0 +1,4 @@
+*.pem
+!signing/cert.pem
+SIGNING_KEY_BASE64.txt
+key.pem

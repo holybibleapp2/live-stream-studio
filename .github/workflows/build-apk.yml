@@ -21,8 +21,8 @@ jobs:
       - name: Capacitor Android
         run: |
           npx cap add android
-          sed -i -E 's/versionCode [0-9]+/versionCode 7/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]*"/versionName "1.6"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 8/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]*"/versionName "1.7"/' android/app/build.gradle
           # Camera + mic permissions
           python3 - << 'PY'
           import pathlib
@@ -75,6 +75,36 @@ jobs:
           mkdir -p APK_DOWNLOAD
           cp android/app/build/outputs/apk/debug/app-debug.apk APK_DOWNLOAD/Live-Stream-Studio.apk
           ls -lh APK_DOWNLOAD/
+      # Permanent signing seal (Roz Ka Hisab jaisa): har build ek hi key se
+      # sign hoga taaki naya APK purane ke upar install ho jaye, uninstall
+      # na karna pade. Private key sirf GitHub secret me hai, repo me nahi
+      # (repo public hai); signing/cert.pem public cert hai.
+      - name: Sign APK with permanent seal
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEY_BASE64" ]; then
+            echo "ERROR: SIGNING_KEY_BASE64 secret nahi hai. Bina seal ke APK"
+            echo "bhejne se update install-over toot jayega, isliye build roka."
+            exit 1
+          fi
+          echo "$SIGNING_KEY_BASE64" | base64 -d > /tmp/live-key.pem
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/zipalign" -f -p 4 APK_DOWNLOAD/Live-Stream-Studio.apk APK_DOWNLOAD/aligned.apk
+          "$BT/apksigner" sign --key /tmp/live-key.pem --cert signing/cert.pem --out APK_DOWNLOAD/Live-Stream-Studio.apk APK_DOWNLOAD/aligned.apk
+          rm -f APK_DOWNLOAD/aligned.apk /tmp/live-key.pem
+          "$BT/apksigner" verify --print-certs APK_DOWNLOAD/Live-Stream-Studio.apk | head -5
+      - name: Verify permanent seal fingerprint (update-chain guard)
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          DIGEST=$("$BT/apksigner" verify --print-certs APK_DOWNLOAD/Live-Stream-Studio.apk | grep -i "certificate SHA-256 digest" | head -1 | tr -d ' :' | grep -o '[0-9a-f]\{64\}')
+          echo "Signer SHA-256 digest: $DIGEST"
+          if [ "$DIGEST" != "14ddd86d7b693af5e72924114c1003bce76ab2872bb286b845b5ec88d7a26be5" ]; then
+            echo "ERROR: Ye APK permanent live-stream seal se sign nahi hai."
+            echo "Ise bhejne se install-over update toot jayega. Build fail."
+            exit 1
+          fi
+          echo "Permanent seal OK - ye build purane sealed build ke upar install hoga."
       - uses: actions/upload-artifact@v4
         with:
           name: live-stream-studio-apk
