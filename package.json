@@ -6,7 +6,7 @@
   },
   "name": "live-stream-studio",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.7.1",
   "dependencies": {
     "@capacitor/app": "^7",
     "@capacitor/filesystem": "^7",

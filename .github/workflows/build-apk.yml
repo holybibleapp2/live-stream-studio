@@ -21,8 +21,8 @@ jobs:
       - name: Capacitor Android
         run: |
           npx cap add android
-          sed -i -E 's/versionCode [0-9]+/versionCode 8/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]*"/versionName "1.7"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 9/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]*"/versionName "1.7.1"/' android/app/build.gradle
           # Camera + mic permissions
           python3 - << 'PY'
           import pathlib
@@ -88,11 +88,21 @@ jobs:
             echo "bhejne se update install-over toot jayega, isliye build roka."
             exit 1
           fi
-          echo "$SIGNING_KEY_BASE64" | base64 -d > /tmp/live-key.pem
+          # Secret = base64 of the PEM file ("-----BEGIN PRIVATE KEY-----").
+          # apksigner --key needs DER PKCS#8, NOT PEM - feeding it the PEM
+          # fails with "Failed to load PKCS8 key". Convert PEM -> DER first.
+          # (If the secret is ever re-set as base64 of DER, use it as-is.)
+          printf '%s' "$SIGNING_KEY_BASE64" | tr -d ' \t\r\n' | base64 -d > /tmp/live-key.decoded
+          if head -c 10 /tmp/live-key.decoded | grep -q -- '-----BEGIN'; then
+            openssl pkcs8 -topk8 -nocrypt -in /tmp/live-key.decoded -outform DER -out /tmp/live-key.der
+          else
+            cp /tmp/live-key.decoded /tmp/live-key.der
+          fi
+          openssl pkey -inform DER -in /tmp/live-key.der -noout -check
           BT="$ANDROID_HOME/build-tools/35.0.0"
           "$BT/zipalign" -f -p 4 APK_DOWNLOAD/Live-Stream-Studio.apk APK_DOWNLOAD/aligned.apk
-          "$BT/apksigner" sign --key /tmp/live-key.pem --cert signing/cert.pem --out APK_DOWNLOAD/Live-Stream-Studio.apk APK_DOWNLOAD/aligned.apk
-          rm -f APK_DOWNLOAD/aligned.apk /tmp/live-key.pem
+          "$BT/apksigner" sign --key /tmp/live-key.der --cert signing/cert.pem --out APK_DOWNLOAD/Live-Stream-Studio.apk APK_DOWNLOAD/aligned.apk
+          rm -f APK_DOWNLOAD/aligned.apk /tmp/live-key.decoded /tmp/live-key.der
           "$BT/apksigner" verify --print-certs APK_DOWNLOAD/Live-Stream-Studio.apk | head -5
       - name: Verify permanent seal fingerprint (update-chain guard)
         run: |
