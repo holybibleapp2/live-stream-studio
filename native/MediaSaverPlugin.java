@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 
 import androidx.core.app.ActivityCompat;
 
@@ -33,6 +34,63 @@ import java.nio.charset.StandardCharsets;
  */
 @CapacitorPlugin(name = "MediaSaver")
 public class MediaSaverPlugin extends Plugin {
+    private File pendingFile;
+    private FileOutputStream pendingOut;
+    private String pendingName;
+    private String pendingMime;
+
+    /** Direct chunked save: JS sends base64 chunks, no Filesystem plugin needed. */
+    @PluginMethod
+    public synchronized void beginSave(PluginCall call) {
+        try {
+            closePending();
+            pendingName = call.getString("fileName", "Live-Stream.mp4");
+            pendingMime = call.getString("mimeType", "video/mp4");
+            File dir = new File(getContext().getCacheDir(), "recordings");
+            if (!dir.exists()) dir.mkdirs();
+            pendingFile = new File(dir, pendingName);
+            pendingOut = new FileOutputStream(pendingFile, false);
+            JSObject ret = new JSObject(); ret.put("ok", true); call.resolve(ret);
+        } catch (Exception e) { call.reject("beginSave failed: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public synchronized void appendChunk(PluginCall call) {
+        try {
+            if (pendingOut == null) { call.reject("beginSave pehle karo"); return; }
+            String b64 = call.getString("data", "");
+            byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+            pendingOut.write(bytes); pendingOut.flush();
+            JSObject ret = new JSObject(); ret.put("bytes", pendingFile.length()); call.resolve(ret);
+        } catch (Exception e) { call.reject("appendChunk failed: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public synchronized void finishSave(PluginCall call) {
+        try {
+            closePending();
+            if (pendingFile == null || !pendingFile.exists() || pendingFile.length() == 0) {
+                call.reject("Recording file khaali hai"); return;
+            }
+            boolean isMp4 = pendingMime != null && pendingMime.contains("mp4");
+            String uri; String location;
+            if (Build.VERSION.SDK_INT >= 29) {
+                uri = saveViaMediaStore(pendingFile, pendingName, pendingMime, isMp4);
+                location = isMp4 ? "Gallery > Movies > LiveStreamStudio" : "Downloads > LiveStreamStudio";
+            } else {
+                uri = saveLegacy(pendingFile, pendingName);
+                location = "Gallery > Movies > LiveStreamStudio";
+            }
+            JSObject ret = new JSObject();
+            ret.put("uri", uri); ret.put("location", location); ret.put("bytes", pendingFile.length());
+            call.resolve(ret);
+        } catch (Exception e) { call.reject("Gallery save failed: " + e.getMessage()); }
+    }
+
+    private void closePending() throws Exception {
+        if (pendingOut != null) { pendingOut.flush(); pendingOut.close(); pendingOut = null; }
+    }
+
 
     @PluginMethod
     public void requestMediaPermissions(PluginCall call) {

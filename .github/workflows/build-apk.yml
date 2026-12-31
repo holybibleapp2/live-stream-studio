@@ -21,8 +21,8 @@ jobs:
       - name: Capacitor Android
         run: |
           npx cap add android
-          sed -i -E 's/versionCode [0-9]+/versionCode 4/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]*"/versionName "1.3"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 5/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]*"/versionName "1.4"/' android/app/build.gradle
           # Camera + mic permissions
           python3 - << 'PY'
           import pathlib
@@ -42,6 +42,8 @@ jobs:
                   'registerPlugin(MediaSaverPlugin.class);'+chr(10)+'        super.onCreate(savedInstanceState);'+chr(10)+'        requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 7101);',1)
               ma.write_text(ms)
           print(ma.read_text())
+          assert 'registerPlugin(MediaSaverPlugin.class)' in ma.read_text(), 'MediaSaverPlugin register nahi hua!'
+          assert (dest/'MediaSaverPlugin.java').exists(), 'MediaSaverPlugin.java copy nahi hua!'
           PY
           npx cap sync android
       - name: Build APK

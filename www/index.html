@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="hi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Live Stream Studio v1.3</title>
+<title>Live Stream Studio v1.4</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0f14;color:#fff;font-family:system-ui,sans-serif}
 header{padding:10px 14px;display:flex;justify-content:space-between;align-items:center;background:#161a22;position:sticky;top:0;z-index:50}
@@ -46,7 +46,7 @@ input[type=range]{padding:6px 0}input[type=color]{height:48px;padding:4px}
 small{color:#98a3b8;line-height:1.45}
 a{color:#ffd977}
 </style></head><body>
-<header><div><b>🎥 Live Stream Studio</b> <small>v1.3</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
+<header><div><b>🎥 Live Stream Studio</b> <small>v1.4</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
 
 <div id="stageWrap"><div id="stage">
 <video class="cam" id="cam" autoplay playsinline muted></video>
@@ -227,11 +227,12 @@ function hideExit(){$('exitModal').style.display='none'}
 async function confirmExit(){hideExit();
  if(recorder&&recorder.state=='recording'){stopRec();setStatus('⏳ Recording save ho rahi hai, phir app band hoga…');try{await lastSavePromise}catch(e){}}
  if(liveOn)stopLive(true);stopCam();keepAwake(false);
- const App=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
- if(App&&App.exitApp)App.exitApp();else{try{window.close()}catch(e){}setStatus('App band karne ke liye phone ka Home dabao.')}}
+ try{await capCall('App','exitApp',{})}catch(e){try{window.close()}catch(e2){}setStatus('App band karne ke liye phone ka Home dabao.')}}
 try{history.pushState({lss:1},'');window.addEventListener('popstate',()=>{history.pushState({lss:1},'');showExit()})}catch(e){}
-try{const App=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
- if(App&&App.addListener)App.addListener('backButton',()=>showExit())}catch(e){}
+try{const C=window.Capacitor;
+ if(C&&C.Plugins&&C.Plugins.App&&C.Plugins.App.addListener)C.Plugins.App.addListener('backButton',()=>showExit());
+ else if(C&&typeof C.addListener==='function')C.addListener('App','backButton',()=>showExit());
+}catch(e){}
 
 async function startCam(){
  if(camStarting)return false;
@@ -240,7 +241,7 @@ async function startCam(){
  camStarting=true;camIntentionalStop=false;
  setStatus('📷 Camera khul raha hai… permission mange to Allow karo.');
  try{
-  const MS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MediaSaver;
+  const MS=null; if(typeof capCall==='function')capCall('MediaSaver','requestMediaPermissions',{}).catch(()=>{});
   if(MS&&MS.requestMediaPermissions){try{await MS.requestMediaPermissions()}catch(e){}}
  }catch(e){}
  const [w,h]=$('quality').value.split('x').map(Number);
@@ -512,6 +513,18 @@ function stopRec(){
  clearInterval(recInt);clearInterval(recDrawInt);$('recDot').style.display='none';
  $('recBtn').textContent='⏺ Recording Start';refreshAwake();refreshBothBtn();
 }
+
+// Capacitor bridge helper: app me @capacitor/core JS bundle load nahi hota,
+// isliye window.Capacitor.Plugins khaali rehta tha aur v1.3 save fail hua.
+// Native bridge (nativePromise) seedha use karo — ye hamesha available hai.
+function capCall(plugin,method,options){
+ const C=window.Capacitor;
+ if(C&&C.Plugins&&C.Plugins[plugin]&&C.Plugins[plugin][method])return C.Plugins[plugin][method](options||{});
+ if(C&&typeof C.nativePromise==='function')return C.nativePromise(plugin,method,options||{});
+ return Promise.reject(new Error(plugin+' plugin nahi mila (app ke bahar browser me khula hai?)'));
+}
+function capAvailable(){const C=window.Capacitor;return !!(C&&(C.nativePromise||(C.Plugins&&C.Plugins.MediaSaver)))}
+
 function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)})}
 async function saveRecording(){
  savingRec=true;$('recBtn').disabled=true;
@@ -521,42 +534,42 @@ async function saveRecording(){
  const fileName='Live-Stream-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
  const mb=(blob.size/1048576).toFixed(1);
  if(!blob.size){setStatus('❌ Recording khaali hai, save nahi hui. Camera chalu karke phir recording karo.');savingRec=false;$('recBtn').disabled=false;return}
- setStatus('⏳ Recording save ho rahi hai ('+mb+' MB)… app band mat karo.');
- const Plugins=window.Capacitor&&window.Capacitor.Plugins;
+ setStatus('⏳ Recording mobile me auto-save ho rahi hai ('+mb+' MB)… app band mat karo.');
+ const CH=512*1024;
  try{
-  if(Plugins&&Plugins.Filesystem){
-   const FS=Plugins.Filesystem,path='recordings/'+fileName;
-   const CH=1024*1024;let first=true;
+  // 1) Seedha native MediaSaver: chunk-chunk karke Gallery me auto-save
+  await capCall('MediaSaver','beginSave',{fileName,mimeType:mime});
+  for(let off=0;off<blob.size;off+=CH){
+   const b64=await blobToBase64(blob.slice(off,off+CH));
+   await capCall('MediaSaver','appendChunk',{data:b64});
+   setStatus('⏳ Auto-save ho raha hai… '+Math.min(100,Math.round((off+CH)/blob.size*100))+'% ('+mb+' MB)');
+  }
+  const r=await capCall('MediaSaver','finishSave',{});
+  lastRecUri=r.uri||'';$('lastRecRow').style.display='flex';
+  setStatus('✅ Recording auto-save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
+ }catch(e1){
+  // 2) Fallback: Filesystem me likh kar MediaSaver se Gallery, warna Share
+  try{
+   const path='recordings/'+fileName;let first=true;
    for(let off=0;off<blob.size;off+=CH){
     const b64=await blobToBase64(blob.slice(off,off+CH));
-    if(first){await FS.writeFile({path,data:b64,directory:'DATA',recursive:true});first=false}
-    else await FS.appendFile({path,data:b64,directory:'DATA'});
+    if(first){await capCall('Filesystem','writeFile',{path,data:b64,directory:'DATA',recursive:true});first=false}
+    else await capCall('Filesystem','appendFile',{path,data:b64,directory:'DATA'});
    }
-   const uriRes=await FS.getUri({path,directory:'DATA'});
-   lastRecUri=uriRes.uri;
+   const uriRes=await capCall('Filesystem','getUri',{path,directory:'DATA'});
+   lastRecUri=uriRes.uri;$('lastRecRow').style.display='flex';
+   const r=await capCall('MediaSaver','saveToGallery',{path:lastRecUri,fileName,mimeType:mime});
+   setStatus('✅ Recording auto-save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
+  }catch(e2){
    $('lastRecRow').style.display='flex';
-   if(Plugins.MediaSaver&&Plugins.MediaSaver.saveToGallery){
-    const r=await Plugins.MediaSaver.saveToGallery({path:lastRecUri,fileName,mimeType:mime});
-    setStatus('✅ Recording save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
-    try{await FS.deleteFile({path,directory:'DATA'});lastRecUri='';$('lastRecRow').style.display='none'}catch(e){}
-   }else{
-    setStatus('✅ Recording app me save hai ('+mb+' MB). Neeche Share button se Gallery/Files me bhej do.');
-   }
-  }else{
-   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fileName;
-   document.body.appendChild(a);a.click();a.remove();
-   setStatus('✅ Recording download ho gayi ('+mb+' MB): '+fileName);
+   setStatus('⚠ Auto-save nahi hua: '+((e2&&e2.message)||e2||(e1&&e1.message)||e1)+'. Neeche "Share / Save" button dabakar recording Gallery/Files me save kar lo.');
   }
- }catch(e){
-  setStatus('⚠ Gallery me save nahi hui: '+(e.message||e)+'. Neeche Share button dabakar recording Files/Gallery me save kar lo.');
-  $('lastRecRow').style.display='flex';
  }
  savingRec=false;$('recBtn').disabled=false;refreshBothBtn();
 }
 async function shareLastRec(){
- const Plugins=window.Capacitor&&window.Capacitor.Plugins;
- if(Plugins&&Plugins.Share&&lastRecUri){
-  try{await Plugins.Share.share({title:'Live Stream Recording',files:[lastRecUri]});return}catch(e){}
+ if(lastRecUri){
+  try{await capCall('Share','share',{title:'Live Stream Recording',files:[lastRecUri]});return}catch(e){alert('Share nahi hua: '+(e.message||e));return}
  }
  alert('Pehle ek recording karo, phir share hoga.');
 }
@@ -577,4 +590,5 @@ function goLive(){
  $('ytStatus').innerHTML='🔴 Live Mode chalu hai — <b>'+$('titleIn').value.replace(/</g,'&lt;')+'</b><br>RTMP: '+$('rtmpUrl').value+'<br>⚠ Seedha YouTube RTMP bhejna is version me nahi hai (native code agle version me). Abhi Recording Start karke video banao, phir YouTube par upload karo — ya YouTube Studio se live shuru karke ye app dusri screen par rakho.';
  setStatus('🔴 YouTube Live Mode chalu hai.');
 }
+try{if(capAvailable())setStatus('✅ App ready hai. Recording Stop karte hi mobile Gallery me auto-save hogi. Camera start karo.');else setStatus('⚠ Ye browser me khula hai — recording auto-save sirf app (APK) me hoga.')}catch(e){}
 </script></body></html>
