@@ -1,42 +1,396 @@
-<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Live Stream Studio</title><style>
-body{margin:0;background:#111;color:#fff;font-family:sans-serif}
-#stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
-video.cam,video.intro{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#logo{position:absolute;width:90px;display:none;z-index:5}
-#dt{position:absolute;top:10px;right:12px;background:rgba(0,0,0,.55);padding:6px 10px;border-radius:8px;z-index:5;font-weight:bold}
-#ticker{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.65);overflow:hidden;white-space:nowrap;z-index:5;padding:8px 0}
-#ticker span{display:inline-block;padding-left:100%;animation:scroll 12s linear infinite;font-size:20px}
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Live Stream Studio v1.1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0f14;color:#fff;font-family:system-ui,sans-serif}
+header{padding:10px 14px;display:flex;justify-content:space-between;align-items:center;background:#161a22;position:sticky;top:0;z-index:50}
+header b{font-size:18px}header small{color:#d4a857}
+#liveBadge{display:none;background:#e62117;color:#fff;font-weight:800;padding:5px 12px;border-radius:20px;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.55}}
+#stageWrap{background:#000}
+#stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;margin:auto}
+video.cam,video.intro{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:center}
+#intro{display:none;z-index:3;background:#000}
+#logo{position:absolute;width:90px;display:none;z-index:6;pointer-events:none}
+#dt{position:absolute;background:rgba(0,0,0,.55);padding:6px 10px;border-radius:8px;z-index:6;font-weight:700;font-size:15px}
+#lower{position:absolute;left:0;bottom:52px;z-index:6;background:linear-gradient(90deg,rgba(0,0,0,.82),rgba(0,0,0,0));padding:8px 70px 8px 14px;display:none}
+#lower b{font-size:22px;color:#ffd977;display:block}#lower span{font-size:15px}
+#ticker{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.68);overflow:hidden;white-space:nowrap;z-index:6;padding:8px 0}
+#ticker span{display:inline-block;padding-left:100%;animation:scroll 14s linear infinite;font-size:20px;font-weight:600}
 @keyframes scroll{to{transform:translateX(-100%)}}
-.panel{padding:14px;display:grid;gap:10px}button,input,select{padding:12px;border-radius:10px;border:0;font-size:16px}
-button{background:#d4a857;font-weight:bold}.row{display:flex;gap:8px}.row>*{flex:1}
+#recDot{position:absolute;top:10px;left:12px;z-index:7;display:none;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:16px;font-weight:800}
+#recDot i{display:inline-block;width:11px;height:11px;border-radius:50%;background:red;margin-right:6px;animation:blink 1s infinite}
+.panel{padding:12px;display:grid;gap:12px;max-width:900px;margin:auto}
+.card{background:#171b24;border:1px solid #262d3d;border-radius:14px;padding:13px;display:grid;gap:10px}
+.card h3{margin:0;color:#ffd977;font-size:16px}
+button,input,select,textarea{padding:12px;border-radius:10px;border:1px solid #333c50;background:#202635;color:#fff;font-size:16px;width:100%}
+textarea{min-height:64px;resize:vertical}
+button{background:#d4a857;color:#161006;font-weight:800;border:0;cursor:pointer}
+button.sec{background:#2a3247;color:#fff}button.red{background:#c62828;color:#fff}button.green{background:#1e9e4a;color:#fff}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px}.row>*{flex:1}
+label{font-size:14px;color:#cfd6e4;display:grid;gap:6px}
+.chk{display:flex;align-items:center;gap:9px;font-size:16px;color:#fff}
+.chk input{width:22px;height:22px}
+input[type=range]{padding:6px 0}input[type=color]{height:48px;padding:4px}
+.sceneBtn.active{outline:3px solid #fff}
+#status,#ytStatus{font-size:14px;color:#aeb8cc;line-height:1.45}
+.meter{height:12px;background:#222;border-radius:8px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2ecc71,#f1c40f,#e74c3c)}
+small{color:#98a3b8;line-height:1.45}
+a{color:#ffd977}
 </style></head><body>
-<div id=stage>
-<video class=cam id=cam autoplay playsinline muted></video>
-<video class=intro id=intro playsinline style="display:none"></video>
-<img id=logo><div id=dt></div><div id=ticker><span id=tickerText>Divine Love Tabernacle • Live</span></div>
+<header><div><b>🎥 Live Stream Studio</b> <small>v1.1</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
+
+<div id="stageWrap"><div id="stage">
+<video class="cam" id="cam" autoplay playsinline muted></video>
+<video class="intro" id="intro" playsinline></video>
+<img id="logo" alt="">
+<div id="dt"></div>
+<div id="lower"><b id="lowerName"></b><span id="lowerSub"></span></div>
+<div id="ticker"><span id="tickerText">Divine Love Tabernacle • Live</span></div>
+<div id="recDot"><i></i>REC <span id="recTimer">00:00</span></div>
+</div></div>
+
+<div class="panel">
+
+<div class="card"><h3>🎬 Scene (OBS jaisa)</h3>
+<div class="row">
+<button class="sceneBtn active" id="sceneCam" onclick="setScene('cam')">📷 Camera</button>
+<button class="sceneBtn sec" id="sceneIntro" onclick="setScene('intro')">▶ Intro</button>
+<button class="sceneBtn sec" onclick="setScene('black')">⬛ Black / Pause</button>
 </div>
-<div class=panel>
-<h2>Live Stream Studio</h2>
-<div class=row><button onclick=startCam()>📷 Camera Start</button><button onclick=switchCam()>🔄 Camera Badlo</button></div>
-<label>Logo lagao <input type=file accept=image/* onchange=loadLogo(event)></label>
-<select id=logoPos onchange=posLogo()><option value=tl>Logo: Upar Left</option><option value=tr>Upar Right</option><option value=bl>Neeche Left</option><option value=br>Neeche Right</option></select>
-<label><input type=checkbox id=dtOn checked> Date / Time dikhao</label>
-<label>Intro video <input type=file accept=video/* onchange=loadIntro(event)></label>
-<button onclick=playIntro()>▶ Intro Chalao</button>
-<input id=textIn placeholder="Neeche chalta text likho" value="Divine Love Tabernacle • New Delhi • Live">
-<button onclick=setText()>Text Lagao</button>
-<input id=titleIn placeholder="Live title">
-<input id=keyIn placeholder="YouTube Stream Key (baad me live ke liye)">
-<p>Note: Ye pehla version hai — camera preview, logo, date/time, intro aur scrolling text ready hai. YouTube par seedha live bhejna (RTMP) agle version me jodenge.</p>
-</div><script>
-let facing='environment',stream;
-async function startCam(){try{stream&&stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:true});cam.srcObject=stream}catch(e){alert('Camera permission do: '+e.message)}}
-function switchCam(){facing=facing=='environment'?'user':'environment';startCam()}
-function loadLogo(e){logo.src=URL.createObjectURL(e.target.files[0]);logo.style.display='block';posLogo()}
-function posLogo(){let p=logoPos.value;logo.style.top=p[0]=='t'?'10px':'auto';logo.style.bottom=p[0]=='b'?'50px':'auto';logo.style.left=p[1]=='l'?'10px':'auto';logo.style.right=p[1]=='r'?'10px':'auto'}
-function loadIntro(e){intro.src=URL.createObjectURL(e.target.files[0])}
-function playIntro(){intro.style.display='block';intro.play();intro.onended=()=>intro.style.display='none'}
-function setText(){tickerText.textContent=textIn.value}
-setInterval(()=>{dt.style.display=dtOn.checked?'block':'none';dt.textContent=new Date().toLocaleString('en-IN')},1000);
+<div class="row"><button id="liveBtn" class="green" onclick="toggleLive()">🔴 Live Start</button>
+<button id="recBtn" class="red" onclick="toggleRec()">⏺ Recording Start</button></div>
+<div id="status">Camera start karo, phir Live / Recording.</div>
+<label>🎙 Mic level <span class="meter"><i id="micMeter"></i></span></label>
+</div>
+
+<div class="card"><h3>📷 Camera Controls</h3>
+<div class="row"><button onclick="startCam()">Camera Start</button><button class="sec" onclick="stopCam()">Camera Stop</button></div>
+<div class="row"><button class="sec" onclick="switchCam()">🔄 Front / Back Camera</button>
+<button class="sec" onclick="rotateCam()">↻ Camera Rotate</button></div>
+<div class="row"><button class="sec" id="flashBtn" onclick="toggleFlash()">🔦 Flash / Torch</button>
+<button class="sec" id="muteBtn" onclick="toggleMute()">🎙 Mic Mute</button></div>
+<label class="chk"><input type="checkbox" id="mirror"> Mirror (ulta-sidha) camera</label>
+<label>Zoom <span id="zoomVal">1.0x</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="1"></label>
+<label>Quality
+<select id="quality"><option value="1280x720">720p HD (sahi rahega)</option><option value="1920x1080">1080p Full HD</option><option value="854x480">480p (slow net)</option></select></label>
+</div>
+
+<div class="card"><h3>▶ Intro Video</h3>
+<label>Intro video chuno <input type="file" accept="video/*" onchange="loadIntro(event)"></label>
+<label class="chk"><input type="checkbox" id="introLoop"> 🔁 Intro Loop (baar-baar chale)</label>
+<div class="row"><button onclick="playIntro()">▶ Intro Chalao</button><button class="sec" onclick="stopIntro()">⏹ Intro Band</button></div>
+<label>Intro awaaz (volume)<input type="range" id="introVol" min="0" max="1" step="0.05" value="1"></label>
+<label>Intro size
+<select id="introFit"><option value="cover">Puri screen bhar ke</option><option value="contain">Pura video dikhe (kaale kinare)</option></select></label>
+</div>
+
+<div class="card"><h3>🖼 Logo</h3>
+<label>Logo lagao (PNG sahi rahega) <input type="file" accept="image/*" onchange="loadLogo(event)"></label>
+<label class="chk"><input type="checkbox" id="logoOn" checked> Logo dikhao</label>
+<label>Logo size — chhota / bada <span id="logoSizeVal">90</span>
+<input type="range" id="logoSize" min="30" max="320" step="2" value="90"></label>
+<label>Logo halka / gehra (opacity)<input type="range" id="logoOpacity" min="0.2" max="1" step="0.05" value="1"></label>
+<select id="logoPos"><option value="tl">Logo: Upar Left</option><option value="tr">Logo: Upar Right</option><option value="bl">Logo: Neeche Left</option><option value="br">Logo: Neeche Right</option></select>
+</div>
+
+<div class="card"><h3>🕐 Date / Time</h3>
+<label class="chk"><input type="checkbox" id="dtOn" checked> Date / Time dikhao</label>
+<select id="dtPos"><option value="tr">Upar Right</option><option value="tl">Upar Left</option><option value="br">Neeche Right</option><option value="bl">Neeche Left</option></select>
+<label>Date/Time size<input type="range" id="dtSize" min="11" max="34" step="1" value="15"></label>
+<select id="dtFormat"><option value="both">Date + Time dono</option><option value="time">Sirf Time</option><option value="date">Sirf Date</option></select>
+</div>
+
+<div class="card"><h3>✍ Neeche Chalta Text (Scrolling)</h3>
+<label class="chk"><input type="checkbox" id="tickerOn" checked> Scrolling text dikhao</label>
+<input id="textIn" placeholder="Neeche chalta text likho" value="Divine Love Tabernacle • New Delhi • Live">
+<label>Text size<input type="range" id="textSize" min="13" max="42" step="1" value="20"></label>
+<div class="row">
+<label>Text rang<input type="color" id="textColor" value="#ffffff"></label>
+<label>Peeche ka rang<input type="color" id="tickerBg" value="#000000"></label>
+</div>
+<label>Text speed (tez / dheere)<input type="range" id="textSpeed" min="6" max="30" step="1" value="14"></label>
+</div>
+
+<div class="card"><h3>🏷 Naam Wala Text (Lower Third)</h3>
+<label class="chk"><input type="checkbox" id="lowerOn"> Naam dikhao</label>
+<input id="lowerNameIn" placeholder="Naam — jaise: Divine Love Tabernacle">
+<input id="lowerSubIn" placeholder="Neeche chhota text — jaise: Watch Night Service">
+</div>
+
+<div class="card"><h3>▶ YouTube Live</h3>
+<label>Channel URL<input id="channelUrl" placeholder="https://youtube.com/@aapka-channel"></label>
+<label>Live Title<input id="titleIn" placeholder="Live ka title"></label>
+<label>Description<textarea id="descIn" placeholder="Live ki jaankari / vachan / samay"></textarea></label>
+<label>RTMP Server URL<input id="rtmpUrl" value="rtmp://a.rtmp.youtube.com/live2" readonly></label>
+<div class="row"><button class="sec" onclick="copyText('rtmpUrl')">📋 RTMP URL Copy</button>
+<button class="sec" onclick="window.open('https://studio.youtube.com','_blank')">YouTube Studio Kholo</button></div>
+<label>YouTube Stream Key (gupt rakho, kisi ko mat do)
+<input id="keyIn" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" autocomplete="off"></label>
+<label class="chk"><input type="checkbox" id="showKey"> Stream Key dikhao</label>
+<button id="goLiveBtn" class="green" onclick="goLive()">🔴 YouTube Go Live</button>
+<div id="ytStatus"></div>
+<small>⚠ Sachi baat: is version me app ke andar se seedha YouTube par RTMP live bhejna abhi nahi hai — ye WebView app hai, uske liye native Android streaming code lagega (agla version). Abhi Go Live dabane se Live Mode + timer shuru hoga aur chaaho to recording bhi, taaki video baad me YouTube par upload ho jaye. Stream Key yahan sirf apne paas rakhne / copy karne ke liye hai, app use kahin bhejta nahi aur save bhi nahi karta. Title, description aur channel URL save ho jate hain.</small>
+</div>
+
+<div class="card"><h3>ℹ Jaankari</h3>
+<small>Recording me camera/intro ke upar logo, date/time, naam aur scrolling text sab aayega. Recording khatm hone par file download hogi — use YouTube / WhatsApp par bhej sakte ho. Flash aur asli zoom har phone par nahi hota; na ho to app bata dega, band nahi hoga.</small>
+</div>
+</div>
+
+<canvas id="recCanvas" width="1280" height="720" style="display:none"></canvas>
+<script>
+const $=id=>document.getElementById(id);
+let facing='environment',stream=null,rotation=0,flashOn=false,muted=false;
+let liveOn=false,liveStart=0,liveInt=null;
+let recorder=null,recChunks=[],recStart=0,recInt=null,recRAF=null,audioCtx=null,analyser=null;
+const saved=JSON.parse(localStorage.getItem('lss11')||'{}');
+['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>{if(saved[id])$(id).value=saved[id]});
+function save(){let o={};['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>o[id]=$(id).value);localStorage.setItem('lss11',JSON.stringify(o))}
+['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>$(id).addEventListener('input',save));
+function setStatus(t){$('status').textContent=t}
+
+async function startCam(){
+ try{
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const [w,h]=$('quality').value.split('x').map(Number);
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:w},height:{ideal:h}},audio:true});
+  $('cam').srcObject=stream;applyCamTransform();applyZoom();setupMeter();
+  setStatus('✅ Camera chal raha hai ('+(facing=='user'?'Front':'Back')+').');
+ }catch(e){alert('Camera permission do: '+e.message);setStatus('❌ Camera nahi khula: '+e.message)}
+}
+function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;setStatus('Camera band hai.')}
+function switchCam(){facing=facing=='environment'?'user':'environment';flashOn=false;$('flashBtn').textContent='🔦 Flash / Torch';startCam()}
+function rotateCam(){rotation=(rotation+90)%360;applyCamTransform();setStatus('Camera rotate: '+rotation+'°')}
+function applyCamTransform(){
+ const z=parseFloat($('zoom').value);
+ const flip=$('mirror').checked?-1:1;
+ const rotScale=(rotation%180)?1.78:1;
+ $('cam').style.transform=`rotate(${rotation}deg) scale(${z*rotScale*flip},${z*rotScale})`;
+}
+$('mirror').onchange=applyCamTransform;
+$('zoom').oninput=()=>{$('zoomVal').textContent=parseFloat($('zoom').value).toFixed(1)+'x';applyCamTransform();applyZoom()};
+async function applyZoom(){
+ if(!stream)return;const track=stream.getVideoTracks()[0];if(!track||!track.getCapabilities)return;
+ try{const caps=track.getCapabilities();if(caps.zoom){const z=Math.min(caps.zoom.max,Math.max(caps.zoom.min,parseFloat($('zoom').value)));await track.applyConstraints({advanced:[{zoom:z}]})}}catch(e){}
+}
+async function toggleFlash(){
+ if(!stream){alert('Pehle camera start karo');return}
+ const track=stream.getVideoTracks()[0];
+ try{
+  const caps=track.getCapabilities?track.getCapabilities():{};
+  if(!caps.torch){alert('Is camera/phone par flash (torch) support nahi hai. Back camera par try karo.');return}
+  flashOn=!flashOn;await track.applyConstraints({advanced:[{torch:flashOn}]});
+  $('flashBtn').textContent=flashOn?'🔦 Flash Band Karo':'🔦 Flash / Torch';
+ }catch(e){alert('Flash nahi chala: '+e.message)}
+}
+function toggleMute(){
+ muted=!muted;
+ if(stream)stream.getAudioTracks().forEach(t=>t.enabled=!muted);
+ $('muteBtn').textContent=muted?'🎙 Mic Chalu Karo':'🎙 Mic Mute';
+ setStatus(muted?'🔇 Mic band (mute) hai.':'🎙 Mic chalu hai.');
+}
+function setupMeter(){
+ try{
+  if(!stream||!stream.getAudioTracks().length)return;
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  const src=audioCtx.createMediaStreamSource(stream);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=256;src.connect(analyser);
+  const data=new Uint8Array(analyser.frequencyBinCount);
+  (function loop(){if(!analyser)return;analyser.getByteFrequencyData(data);
+   const avg=data.reduce((a,b)=>a+b,0)/data.length;
+   $('micMeter').style.width=Math.min(100,avg*1.6)+'%';requestAnimationFrame(loop)})();
+ }catch(e){}
+}
+
+function setScene(s){
+ document.querySelectorAll('.sceneBtn').forEach(b=>b.classList.remove('active'));
+ if(s=='cam'){$('sceneCam').classList.add('active');stopIntro();$('cam').style.visibility='visible'}
+ if(s=='intro'){$('sceneIntro').classList.add('active');playIntro()}
+ if(s=='black'){stopIntro();$('cam').style.visibility='hidden';setStatus('⬛ Pause / Black screen hai. Camera scene dabao wapas ke liye.')}
+}
+function loadIntro(e){if(e.target.files[0]){$('intro').src=URL.createObjectURL(e.target.files[0]);setStatus('✅ Intro video lag gaya. Chalao dabao.')}}
+function playIntro(){
+ if(!$('intro').src){alert('Pehle intro video chuno');return}
+ $('intro').loop=$('introLoop').checked;
+ $('intro').volume=parseFloat($('introVol').value);
+ $('intro').style.objectFit=$('introFit').value;
+ $('intro').style.display='block';$('cam').style.visibility='visible';
+ $('intro').play().catch(e=>alert('Intro nahi chala: '+e.message));
+ $('intro').onended=()=>{if(!$('intro').loop){$('intro').style.display='none';setScene('cam')}};
+ setStatus('▶ Intro chal raha hai'+($('introLoop').checked?' (Loop ON — baar-baar chalega)':'')+'.');
+}
+function stopIntro(){$('intro').pause();$('intro').style.display='none'}
+$('introLoop').onchange=()=>{$('intro').loop=$('introLoop').checked};
+$('introVol').oninput=()=>{$('intro').volume=parseFloat($('introVol').value)};
+$('introFit').onchange=()=>{$('intro').style.objectFit=$('introFit').value};
+
+function loadLogo(e){if(e.target.files[0]){$('logo').src=URL.createObjectURL(e.target.files[0]);applyLogo()}}
+function applyLogo(){
+ const on=$('logoOn').checked&&$('logo').src;
+ $('logo').style.display=on?'block':'none';
+ $('logo').style.width=$('logoSize').value+'px';
+ $('logoSizeVal').textContent=$('logoSize').value;
+ $('logo').style.opacity=$('logoOpacity').value;
+ const p=$('logoPos').value;
+ $('logo').style.top=p[0]=='t'?'10px':'auto';
+ $('logo').style.bottom=p[0]=='b'?'52px':'auto';
+ $('logo').style.left=p[1]=='l'?'10px':'auto';
+ $('logo').style.right=p[1]=='r'?'10px':'auto';
+}
+['logoOn','logoSize','logoOpacity','logoPos'].forEach(id=>$(id).addEventListener('input',applyLogo));
+
+function applyDt(){
+ const p=$('dtPos').value;
+ $('dt').style.top=p[0]=='t'?'10px':'auto';
+ $('dt').style.bottom=p[0]=='b'?'52px':'auto';
+ $('dt').style.left=p[1]=='l'?'10px':'auto';
+ $('dt').style.right=p[1]=='r'?'10px':'auto';
+ $('dt').style.fontSize=$('dtSize').value+'px';
+}
+['dtPos','dtSize'].forEach(id=>$(id).addEventListener('input',applyDt));
+function dtText(){
+ const n=new Date();
+ const d=n.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});
+ const t=n.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ return $('dtFormat').value=='time'?t:$('dtFormat').value=='date'?d:d+'  '+t;
+}
+setInterval(()=>{$('dt').style.display=$('dtOn').checked?'block':'none';$('dt').textContent=dtText()},500);
+applyDt();
+
+function applyTicker(){
+ $('ticker').style.display=$('tickerOn').checked?'block':'none';
+ $('tickerText').textContent=$('textIn').value||' ';
+ $('tickerText').style.fontSize=$('textSize').value+'px';
+ $('tickerText').style.color=$('textColor').value;
+ $('ticker').style.background=$('tickerBg').value+'cc';
+ $('tickerText').style.animationDuration=$('textSpeed').value+'s';
+}
+['tickerOn','textIn','textSize','textColor','tickerBg','textSpeed'].forEach(id=>$(id).addEventListener('input',applyTicker));
+applyTicker();
+
+function applyLower(){
+ $('lower').style.display=$('lowerOn').checked?'block':'none';
+ $('lowerName').textContent=$('lowerNameIn').value;
+ $('lowerSub').textContent=$('lowerSubIn').value;
+}
+['lowerOn','lowerNameIn','lowerSubIn'].forEach(id=>$(id).addEventListener('input',applyLower));
+applyLower();
+
+function fmt(ms){let s=Math.floor(ms/1000);let h=String(Math.floor(s/3600)).padStart(2,'0'),m=String(Math.floor(s%3600/60)).padStart(2,'0'),x=String(s%60).padStart(2,'0');return h+':'+m+':'+x}
+function toggleLive(){liveOn?stopLive():startLive()}
+function startLive(){
+ if(!stream)startCam();
+ liveOn=true;liveStart=Date.now();
+ $('liveBadge').style.display='block';
+ $('liveBtn').textContent='⏹ Live Stop';$('liveBtn').className='red';
+ liveInt=setInterval(()=>$('liveTimer').textContent=fmt(Date.now()-liveStart),500);
+ setStatus('🔴 Live Mode chalu hai. Recording bhi chahiye to Recording Start dabao.');
+}
+function stopLive(){
+ liveOn=false;clearInterval(liveInt);
+ $('liveBadge').style.display='none';
+ $('liveBtn').textContent='🔴 Live Start';$('liveBtn').className='green';
+ setStatus('Live band ho gaya. Samay: '+fmt(Date.now()-liveStart));
+}
+
+function drawCover(ctx,vid,W,H,fit){
+ if(!vid||!vid.videoWidth)return;
+ const vr=vid.videoWidth/vid.videoHeight,sr=W/H;let dw,dh;
+ if(fit=='contain'){if(vr>sr){dw=W;dh=W/vr}else{dh=H;dw=H*vr}}
+ else{if(vr>sr){dh=H;dw=H*vr}else{dw=W;dh=W/vr}}
+ ctx.save();
+ if(vid.id=='cam'){
+  ctx.translate(W/2,H/2);ctx.rotate(rotation*Math.PI/180);
+  const z=parseFloat($('zoom').value)*(rotation%180?1.78:1);
+  ctx.scale(z*($('mirror').checked?-1:1),z);ctx.translate(-W/2,-H/2);
+ }
+ ctx.drawImage(vid,(W-dw)/2,(H-dh)/2,dw,dh);ctx.restore();
+}
+function drawFrame(){
+ const c=$('recCanvas'),ctx=c.getContext('2d'),W=c.width,H=c.height;
+ ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+ if($('cam').style.visibility!='hidden')drawCover(ctx,$('cam'),W,H,'cover');
+ if($('intro').style.display!='none')drawCover(ctx,$('intro'),W,H,$('introFit').value);
+ if($('logoOn').checked&&$('logo').src&&$('logo').naturalWidth){
+  const lw=parseInt($('logoSize').value)*(W/$('stage').clientWidth);
+  const lh=lw*$('logo').naturalHeight/$('logo').naturalWidth;
+  const p=$('logoPos').value;
+  const x=p[1]=='l'?16:W-lw-16, y=p[0]=='t'?16:H-lh-84;
+  ctx.save();ctx.globalAlpha=parseFloat($('logoOpacity').value);ctx.drawImage($('logo'),x,y,lw,lh);ctx.restore();
+ }
+ if($('dtOn').checked){
+  const fs=parseInt($('dtSize').value)*1.6;ctx.font='bold '+fs+'px sans-serif';
+  const txt=dtText(),tw=ctx.measureText(txt).width,p=$('dtPos').value;
+  const x=p[1]=='l'?16:W-tw-36,y=p[0]=='t'?16:H-84-fs-16;
+  ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(x-8,y-6,tw+16,fs+14);
+  ctx.fillStyle='#fff';ctx.fillText(txt,x,y+fs-2);
+ }
+ if($('lowerOn').checked&&$('lowerNameIn').value){
+  ctx.fillStyle='rgba(0,0,0,.78)';ctx.fillRect(0,H-190,Math.min(W*0.75,760),96);
+  ctx.fillStyle='#ffd977';ctx.font='bold 40px sans-serif';ctx.fillText($('lowerNameIn').value,24,H-140);
+  ctx.fillStyle='#fff';ctx.font='28px sans-serif';ctx.fillText($('lowerSubIn').value,24,H-104);
+ }
+ if($('tickerOn').checked){
+  const fs=parseInt($('textSize').value)*1.7;
+  ctx.fillStyle=$('tickerBg').value+'cc';ctx.fillRect(0,H-fs-26,W,fs+26);
+  ctx.font='600 '+fs+'px sans-serif';ctx.fillStyle=$('textColor').value;
+  const txt=$('textIn').value,tw=ctx.measureText(txt).width;
+  const dur=parseInt($('textSpeed').value)*1000;
+  const x=W-((Date.now()%dur)/dur)*(W+tw);
+  ctx.fillText(txt,x,H-16);
+ }
+ if(recorder&&recorder.state=='recording')recRAF=requestAnimationFrame(drawFrame);
+}
+function toggleRec(){(recorder&&recorder.state=='recording')?stopRec():startRec()}
+function startRec(){
+ if(!stream&&$('intro').style.display=='none'){alert('Pehle camera start karo');return}
+ const [w,h]=$('quality').value.split('x').map(Number);
+ $('recCanvas').width=w;$('recCanvas').height=h;
+ const canvasStream=$('recCanvas').captureStream(30);
+ if(stream)stream.getAudioTracks().forEach(t=>canvasStream.addTrack(t));
+ const mime=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+ if(!mime){alert('Is phone par recording support nahi hai');return}
+ recChunks=[];recorder=new MediaRecorder(canvasStream,{mimeType:mime,videoBitsPerSecond:6000000});
+ recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data)};
+ recorder.onstop=()=>{
+  cancelAnimationFrame(recRAF);
+  const ext=mime.includes('mp4')?'mp4':'webm';
+  const blob=new Blob(recChunks,{type:mime});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='Live-Stream-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
+  document.body.appendChild(a);a.click();a.remove();
+  setStatus('✅ Recording save ho gayi ('+(blob.size/1048576).toFixed(1)+' MB, '+ext.toUpperCase()+'). Downloads me dekho.');
+ };
+ recorder.start(1000);drawFrame();
+ recStart=Date.now();$('recDot').style.display='block';
+ $('recBtn').textContent='⏹ Recording Stop';
+ recInt=setInterval(()=>{let s=Math.floor((Date.now()-recStart)/1000);$('recTimer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500);
+ setStatus('⏺ Recording chal rahi hai — logo, text, date/time sab recording me aayega.');
+}
+function stopRec(){
+ if(recorder&&recorder.state=='recording')recorder.stop();
+ clearInterval(recInt);$('recDot').style.display='none';
+ $('recBtn').textContent='⏺ Recording Start';
+}
+
+function copyText(id){
+ const el=$(id);el.select&&el.select();
+ if(navigator.clipboard)navigator.clipboard.writeText(el.value).then(()=>$('ytStatus').textContent='✅ Copy ho gaya: '+el.value);
+ else document.execCommand('copy');
+}
+$('showKey').onchange=()=>{$('keyIn').type=$('showKey').checked?'text':'password'};
+function goLive(){
+ save();
+ const missing=[];
+ if(!$('titleIn').value.trim())missing.push('Live Title');
+ if(!$('keyIn').value.trim())missing.push('Stream Key');
+ if(missing.length){$('ytStatus').textContent='⚠ Pehle ye bharo: '+missing.join(', ')+'. Stream Key YouTube Studio → Go Live → Stream settings me milta hai.';return}
+ if(!liveOn)startLive();
+ $('ytStatus').innerHTML='🔴 Live Mode chalu hai — <b>'+$('titleIn').value.replace(/</g,'&lt;')+'</b><br>RTMP: '+$('rtmpUrl').value+'<br>⚠ Seedha YouTube RTMP bhejna is version me nahi hai (native code agle version me). Abhi Recording Start karke video banao, phir YouTube par upload karo — ya YouTube Studio se live shuru karke ye app dusri screen par rakho.';
+ setStatus('🔴 YouTube Live Mode chalu hai.');
+}
 </script></body></html>
