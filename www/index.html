@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Live Stream Studio</title><style>
+body{margin:0;background:#111;color:#fff;font-family:sans-serif}
+#stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
+video.cam,video.intro{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#logo{position:absolute;width:90px;display:none;z-index:5}
+#dt{position:absolute;top:10px;right:12px;background:rgba(0,0,0,.55);padding:6px 10px;border-radius:8px;z-index:5;font-weight:bold}
+#ticker{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.65);overflow:hidden;white-space:nowrap;z-index:5;padding:8px 0}
+#ticker span{display:inline-block;padding-left:100%;animation:scroll 12s linear infinite;font-size:20px}
+@keyframes scroll{to{transform:translateX(-100%)}}
+.panel{padding:14px;display:grid;gap:10px}button,input,select{padding:12px;border-radius:10px;border:0;font-size:16px}
+button{background:#d4a857;font-weight:bold}.row{display:flex;gap:8px}.row>*{flex:1}
+</style></head><body>
+<div id=stage>
+<video class=cam id=cam autoplay playsinline muted></video>
+<video class=intro id=intro playsinline style="display:none"></video>
+<img id=logo><div id=dt></div><div id=ticker><span id=tickerText>Divine Love Tabernacle • Live</span></div>
+</div>
+<div class=panel>
+<h2>Live Stream Studio</h2>
+<div class=row><button onclick=startCam()>📷 Camera Start</button><button onclick=switchCam()>🔄 Camera Badlo</button></div>
+<label>Logo lagao <input type=file accept=image/* onchange=loadLogo(event)></label>
+<select id=logoPos onchange=posLogo()><option value=tl>Logo: Upar Left</option><option value=tr>Upar Right</option><option value=bl>Neeche Left</option><option value=br>Neeche Right</option></select>
+<label><input type=checkbox id=dtOn checked> Date / Time dikhao</label>
+<label>Intro video <input type=file accept=video/* onchange=loadIntro(event)></label>
+<button onclick=playIntro()>▶ Intro Chalao</button>
+<input id=textIn placeholder="Neeche chalta text likho" value="Divine Love Tabernacle • New Delhi • Live">
+<button onclick=setText()>Text Lagao</button>
+<input id=titleIn placeholder="Live title">
+<input id=keyIn placeholder="YouTube Stream Key (baad me live ke liye)">
+<p>Note: Ye pehla version hai — camera preview, logo, date/time, intro aur scrolling text ready hai. YouTube par seedha live bhejna (RTMP) agle version me jodenge.</p>
+</div><script>
+let facing='environment',stream;
+async function startCam(){try{stream&&stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:true});cam.srcObject=stream}catch(e){alert('Camera permission do: '+e.message)}}
+function switchCam(){facing=facing=='environment'?'user':'environment';startCam()}
+function loadLogo(e){logo.src=URL.createObjectURL(e.target.files[0]);logo.style.display='block';posLogo()}
+function posLogo(){let p=logoPos.value;logo.style.top=p[0]=='t'?'10px':'auto';logo.style.bottom=p[0]=='b'?'50px':'auto';logo.style.left=p[1]=='l'?'10px':'auto';logo.style.right=p[1]=='r'?'10px':'auto'}
+function loadIntro(e){intro.src=URL.createObjectURL(e.target.files[0])}
+function playIntro(){intro.style.display='block';intro.play();intro.onended=()=>intro.style.display='none'}
+function setText(){tickerText.textContent=textIn.value}
+setInterval(()=>{dt.style.display=dtOn.checked?'block':'none';dt.textContent=new Date().toLocaleString('en-IN')},1000);
+</script></body></html>
