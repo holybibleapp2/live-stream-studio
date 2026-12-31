@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="hi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Live Stream Studio v1.2</title>
+<title>Live Stream Studio v1.3</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0f14;color:#fff;font-family:system-ui,sans-serif}
 header{padding:10px 14px;display:flex;justify-content:space-between;align-items:center;background:#161a22;position:sticky;top:0;z-index:50}
@@ -46,7 +46,7 @@ input[type=range]{padding:6px 0}input[type=color]{height:48px;padding:4px}
 small{color:#98a3b8;line-height:1.45}
 a{color:#ffd977}
 </style></head><body>
-<header><div><b>🎥 Live Stream Studio</b> <small>v1.2</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
+<header><div><b>🎥 Live Stream Studio</b> <small>v1.3</small></div><div id="liveBadge">● LIVE <span id="liveTimer">00:00:00</span></div></header>
 
 <div id="stageWrap"><div id="stage">
 <video class="cam" id="cam" autoplay playsinline muted></video>
@@ -85,6 +85,7 @@ a{color:#ffd977}
 <label class="chk"><input type="checkbox" id="stopRecWithLive"> Live stop ho to recording bhi stop ho (warna recording chalti rahegi)</label>
 <small>✅ Live / Recording chalte hue neeche ke sab option use kar sakte ho — logo, text, date/time, scene, camera, mic — kuch band nahi hoga. Upar preview chipka rahega taaki badlaav turant dikhe.</small>
 <div id="status">Camera start karo, phir Live / Recording.</div>
+<div class="row" id="lastRecRow" style="display:none"><button class="sec" onclick="shareLastRec()">📤 Aakhri Recording Share / Save Karo</button></div>
 <div id="bgStatus"><small>📱 Screen band / app minimize: Live ya Recording ke time screen jaagti rahegi (Wake Lock). App minimize karne par Android camera ko rok sakta hai — isliye live ke time app saamne rakho, dusra app mat kholo. Wapas aane par camera apne aap phir chalu karne ki koshish hogi.</small></div>
 <label>🎙 Mic level <span class="meter"><i id="micMeter"></i></span></label>
 </div>
@@ -165,7 +166,7 @@ a{color:#ffd977}
 </div>
 
 <div class="card"><h3>ℹ Jaankari</h3>
-<small>Recording me camera/intro ke upar logo, date/time, naam aur scrolling text sab aayega. Recording khatm hone par file download hogi — use YouTube / WhatsApp par bhej sakte ho. Flash aur asli zoom har phone par nahi hota; na ho to app bata dega, band nahi hoga. Back dabane par app seedha band nahi hoga — pehle Haan/Nahi poochhega.</small>
+<small>Recording me camera/intro ke upar logo, date/time, naam aur scrolling text sab aayega. Recording khatm hone par file phone ki Gallery (Movies > LiveStreamStudio) me save hogi — wahan se YouTube / WhatsApp par bhej sakte ho. Flash aur asli zoom har phone par nahi hota; na ho to app bata dega, band nahi hoga. Back dabane par app seedha band nahi hoga — pehle Haan/Nahi poochhega.</small>
 </div>
 </div>
 
@@ -180,14 +181,15 @@ a{color:#ffd977}
 const $=id=>document.getElementById(id);
 let facing='environment',stream=null,rotation=0,flashOn=false,muted=false;
 let liveOn=false,liveStart=0,liveInt=null;
-let recorder=null,recChunks=[],recStart=0,recInt=null,recRAF=null,audioCtx=null,analyser=null;
-const saved=JSON.parse(localStorage.getItem('lss12')||localStorage.getItem('lss11')||'{}');
+let recorder=null,recChunks=[],recStart=0,recInt=null,recDrawInt=null,audioCtx=null,analyser=null,meterSrc=null,meterRAF=null;
+let recStream=null,recMime='',savingRec=false,lastSavePromise=null,recStopResolve=null,lastRecUri='',camStarting=false,camIntentionalStop=false,camRestartTried=false;
+const saved=JSON.parse(localStorage.getItem('lss13')||localStorage.getItem('lss12')||localStorage.getItem('lss11')||'{}');
 ['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>{if(saved[id])$(id).value=saved[id]});
-function save(){let o={};['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>o[id]=$(id).value);localStorage.setItem('lss12',JSON.stringify(o))}
+function save(){let o={};['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>o[id]=$(id).value);localStorage.setItem('lss13',JSON.stringify(o))}
 ['channelUrl','titleIn','descIn','textIn','lowerNameIn','lowerSubIn'].forEach(id=>$(id).addEventListener('input',save));
 function setStatus(t){$('status').textContent=t}
 let workMode='both',wakeLock=null;
-function micConstraints(){return{echoCancellation:$('echoCancel').checked,noiseSuppression:$('noiseSuppress').checked,autoGainControl:$('autoGain').checked,sampleRate:{ideal:48000},channelCount:{ideal:1},latency:{ideal:0}}}
+function micConstraints(){return{echoCancellation:$('echoCancel').checked,noiseSuppression:$('noiseSuppress').checked,autoGainControl:$('autoGain').checked}}
 async function applyMicSettings(){
  if(!stream||!stream.getAudioTracks().length){alert('Pehle camera start karo');return}
  try{await stream.getAudioTracks()[0].applyConstraints(micConstraints());setStatus('✅ Mic setting lag gayi — echo/shor kam, awaaz saaf. Live/Recording chalta raha.')}
@@ -222,25 +224,68 @@ document.addEventListener('visibilitychange',async()=>{
 });
 function showExit(){$('exitWarn').innerHTML=anyRunning()?'<small>⚠ '+(liveOn?'Live ':'')+((recorder&&recorder.state=='recording')?'Recording ':'')+'chal raha hai — band karne se woh ruk jayega aur recording file save hogi.</small>':'<small>Live / Recording chal raha ho to pehle woh band hoga.</small>';$('exitModal').style.display='flex'}
 function hideExit(){$('exitModal').style.display='none'}
-function confirmExit(){hideExit();if(recorder&&recorder.state=='recording')stopRec();if(liveOn)stopLive(true);stopCam();keepAwake(false);
+async function confirmExit(){hideExit();
+ if(recorder&&recorder.state=='recording'){stopRec();setStatus('⏳ Recording save ho rahi hai, phir app band hoga…');try{await lastSavePromise}catch(e){}}
+ if(liveOn)stopLive(true);stopCam();keepAwake(false);
  const App=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
- if(App&&App.exitApp)setTimeout(()=>App.exitApp(),600);else setTimeout(()=>{try{window.close()}catch(e){}setStatus('App band karne ke liye phone ka Home dabao.')},600)}
+ if(App&&App.exitApp)App.exitApp();else{try{window.close()}catch(e){}setStatus('App band karne ke liye phone ka Home dabao.')}}
 try{history.pushState({lss:1},'');window.addEventListener('popstate',()=>{history.pushState({lss:1},'');showExit()})}catch(e){}
 try{const App=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
  if(App&&App.addListener)App.addListener('backButton',()=>showExit())}catch(e){}
 
 async function startCam(){
+ if(camStarting)return false;
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  setStatus('❌ Is phone/WebView me camera support nahi mila. App update karke dobara kholo.');return false}
+ camStarting=true;camIntentionalStop=false;
+ setStatus('📷 Camera khul raha hai… permission mange to Allow karo.');
  try{
-  if(stream)stream.getTracks().forEach(t=>t.stop());
-  const [w,h]=$('quality').value.split('x').map(Number);
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:w},height:{ideal:h},frameRate:{ideal:30,max:30}},audio:micConstraints()});
-  $('cam').srcObject=stream;applyCamTransform();applyZoom();setupMeter();
-  if(muted)stream.getAudioTracks().forEach(t=>t.enabled=false);
-  setStatus('✅ Camera chal raha hai ('+(facing=='user'?'Front':'Back')+'). Live/Recording me bhi sab option chalenge.');
- }catch(e){alert('Camera permission do: '+e.message);setStatus('❌ Camera nahi khula: '+e.message)}
+  const MS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MediaSaver;
+  if(MS&&MS.requestMediaPermissions){try{await MS.requestMediaPermissions()}catch(e){}}
+ }catch(e){}
+ const [w,h]=$('quality').value.split('x').map(Number);
+ const mic=micConstraints();
+ const attempts=[
+  {video:{facingMode:{ideal:facing},width:{ideal:w},height:{ideal:h},frameRate:{ideal:30}},audio:mic},
+  {video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:mic},
+  {video:{facingMode:{ideal:facing}},audio:true},
+  {video:true,audio:true},
+  {video:{facingMode:{ideal:facing}},audio:false},
+  {video:true,audio:false}
+ ];
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ let lastErr=null;
+ for(const c of attempts){
+  try{stream=await navigator.mediaDevices.getUserMedia(c);lastErr=null;break}
+  catch(e){lastErr=e;stream=null;
+   if(e.name=='NotAllowedError'||e.name=='SecurityError')break;}
+ }
+ camStarting=false;
+ if(!stream){
+  const denied=lastErr&&(lastErr.name=='NotAllowedError'||lastErr.name=='SecurityError');
+  setStatus(denied?'❌ Camera/Mic permission band hai. Phone Settings > Apps > Live Stream Studio > Permissions me Camera aur Microphone Allow karo, phir Camera Start dabao.'
+                   :'❌ Camera nahi khula: '+(lastErr?lastErr.name+' '+lastErr.message:'unknown')+'. Dusra camera app band karke phir try karo.');
+  return false;
+ }
+ const camEl=$('cam');camEl.srcObject=stream;camEl.muted=true;
+ try{await camEl.play()}catch(e){await new Promise(r=>setTimeout(r,300));try{await camEl.play()}catch(e2){}}
+ applyCamTransform();applyZoom();setupMeter();
+ if(muted)stream.getAudioTracks().forEach(t=>t.enabled=false);
+ // Recording chal rahi ho to naya mic track recording me jodo (camera badalne par awaaz na ruke)
+ if(recorder&&recorder.state=='recording'&&recStream){
+  recStream.getAudioTracks().forEach(t=>recStream.removeTrack(t));
+  stream.getAudioTracks().forEach(t=>recStream.addTrack(t));
+ }
+ const vt=stream.getVideoTracks()[0];
+ if(vt){vt.onended=()=>{if(!camIntentionalStop&&!camRestartTried){camRestartTried=true;setStatus('⚠ Camera ruk gaya, dobara chalu kar raha hoon…');setTimeout(()=>startCam(),600)}}}
+ camRestartTried=false;
+ const st=vt&&vt.getSettings?vt.getSettings():{};
+ setStatus('✅ Camera chal raha hai ('+(facing=='user'?'Front':'Back')+(st.width?', '+st.width+'x'+st.height:'')+(stream.getAudioTracks().length?', mic ON':', mic nahi mila')+').');
+ return true;
 }
-function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;setStatus('Camera band hai.')}
-function switchCam(){facing=facing=='environment'?'user':'environment';flashOn=false;$('flashBtn').textContent='🔦 Flash / Torch';startCam()}
+function stopCam(){camIntentionalStop=true;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;setStatus('Camera band hai.')}
+async function switchCam(){const prev=facing;facing=facing=='environment'?'user':'environment';flashOn=false;$('flashBtn').textContent='🔦 Flash / Torch';
+ const ok=await startCam();if(!ok){facing=prev;setStatus('⚠ Dusra camera nahi khula, pehle wala wapas chalu kar raha hoon…');await startCam()}}
 function rotateCam(){rotation=(rotation+90)%360;applyCamTransform();setStatus('Camera rotate: '+rotation+'°')}
 function applyCamTransform(){
  const z=parseFloat($('zoom').value);
@@ -273,13 +318,16 @@ function toggleMute(){
 function setupMeter(){
  try{
   if(!stream||!stream.getAudioTracks().length)return;
-  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive',sampleRate:48000});
-  const src=audioCtx.createMediaStreamSource(stream);
-  analyser=audioCtx.createAnalyser();analyser.fftSize=256;src.connect(analyser);
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  if(audioCtx.state=='suspended')audioCtx.resume();
+  if(meterSrc){try{meterSrc.disconnect()}catch(e){}}
+  if(meterRAF)cancelAnimationFrame(meterRAF);
+  meterSrc=audioCtx.createMediaStreamSource(stream);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=256;meterSrc.connect(analyser);
   const data=new Uint8Array(analyser.frequencyBinCount);
   (function loop(){if(!analyser)return;analyser.getByteFrequencyData(data);
    const avg=data.reduce((a,b)=>a+b,0)/data.length;
-   $('micMeter').style.width=Math.min(100,avg*1.6)+'%';requestAnimationFrame(loop)})();
+   $('micMeter').style.width=Math.min(100,avg*1.6)+'%';meterRAF=requestAnimationFrame(loop)})();
  }catch(e){}
 }
 
@@ -424,40 +472,93 @@ function drawFrame(){
   const x=W-((Date.now()%dur)/dur)*(W+tw);
   ctx.fillText(txt,x,H-16);
  }
- if(recorder&&recorder.state=='recording')recRAF=requestAnimationFrame(drawFrame);
 }
 function toggleRec(){(recorder&&recorder.state=='recording')?stopRec():startRec()}
-function startRec(){
- if(!stream&&$('intro').style.display=='none'){alert('Pehle camera start karo');return}
+async function startRec(){
+ if(savingRec){alert('Pehli recording save ho rahi hai, thoda ruko');return}
+ if(!stream&&$('intro').style.display=='none'){const ok=await startCam();if(!ok)return}
+ if(!window.MediaRecorder){alert('Is phone par recording support nahi hai');return}
  const [w,h]=$('quality').value.split('x').map(Number);
  $('recCanvas').width=w;$('recCanvas').height=h;
- const canvasStream=$('recCanvas').captureStream(30);
- if(stream)stream.getAudioTracks().forEach(t=>canvasStream.addTrack(t));
- const mime=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
- if(!mime){alert('Is phone par recording support nahi hai');return}
- recChunks=[];recorder=new MediaRecorder(canvasStream,{mimeType:mime,videoBitsPerSecond:6000000,audioBitsPerSecond:128000});
- recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data)};
- recorder.onstop=()=>{
-  cancelAnimationFrame(recRAF);
-  const ext=mime.includes('mp4')?'mp4':'webm';
-  const blob=new Blob(recChunks,{type:mime});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download='Live-Stream-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
-  document.body.appendChild(a);a.click();a.remove();
-  setStatus('✅ Recording save ho gayi ('+(blob.size/1048576).toFixed(1)+' MB, '+ext.toUpperCase()+'). Downloads me dekho.');
- };
- recorder.start(1000);drawFrame();
+ drawFrame();
+ recStream=$('recCanvas').captureStream(30);
+ if(stream)stream.getAudioTracks().forEach(t=>recStream.addTrack(t));
+ const candidates=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'];
+ const bitrate=h>=1080?8000000:h>=720?5000000:2500000;
+ recorder=null;recMime='';
+ for(const m of candidates){
+  if(!MediaRecorder.isTypeSupported(m))continue;
+  try{recorder=new MediaRecorder(recStream,{mimeType:m,videoBitsPerSecond:bitrate,audioBitsPerSecond:128000});recMime=m;break}catch(e){}
+ }
+ if(!recorder){try{recorder=new MediaRecorder(recStream);recMime=recorder.mimeType||'video/webm'}catch(e){alert('Recording shuru nahi hui: '+e.message);return}}
+ recChunks=[];
+ recorder.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data)};
+ recorder.onerror=e=>setStatus('❌ Recording me dikkat: '+((e.error&&e.error.message)||'unknown')+'. Recording Stop karke phir try karo.');
+ recorder.onstop=()=>{lastSavePromise=(async()=>{await saveRecording();if(recStopResolve){recStopResolve();recStopResolve=null}})()};
+ try{recorder.start(1000)}catch(e){alert('Recording shuru nahi hui: '+e.message);recorder=null;return}
+ clearInterval(recDrawInt);recDrawInt=setInterval(drawFrame,33);
  recStart=Date.now();$('recDot').style.display='block';
  $('recBtn').textContent='⏹ Recording Stop';
- recInt=setInterval(()=>{let s=Math.floor((Date.now()-recStart)/1000);$('recTimer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500);
+ clearInterval(recInt);recInt=setInterval(()=>{let s2=Math.floor((Date.now()-recStart)/1000);$('recTimer').textContent=String(Math.floor(s2/60)).padStart(2,'0')+':'+String(s2%60).padStart(2,'0')},500);
  refreshAwake();refreshBothBtn();
- setStatus('⏺ Recording chal rahi hai — logo, text, date/time sab aayega. Option badalte raho, recording band nahi hogi.');
+ setStatus('⏺ Recording chal rahi hai ('+(recMime.includes('mp4')?'MP4':'WebM')+') — logo, text, date/time sab aayega. Stop par Gallery me save hogi.');
 }
 function stopRec(){
- if(recorder&&recorder.state=='recording')recorder.stop();
- clearInterval(recInt);$('recDot').style.display='none';
+ if(recorder&&recorder.state=='recording'){
+  lastSavePromise=new Promise(r=>recStopResolve=r);
+  try{recorder.requestData()}catch(e){}
+  setTimeout(()=>{try{if(recorder&&recorder.state=='recording')recorder.stop()}catch(e){}},250);
+ }
+ clearInterval(recInt);clearInterval(recDrawInt);$('recDot').style.display='none';
  $('recBtn').textContent='⏺ Recording Start';refreshAwake();refreshBothBtn();
+}
+function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)})}
+async function saveRecording(){
+ savingRec=true;$('recBtn').disabled=true;
+ const mime=(recMime||'video/webm').split(';')[0];
+ const ext=mime.includes('mp4')?'mp4':'webm';
+ const blob=new Blob(recChunks,{type:mime});recChunks=[];
+ const fileName='Live-Stream-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
+ const mb=(blob.size/1048576).toFixed(1);
+ if(!blob.size){setStatus('❌ Recording khaali hai, save nahi hui. Camera chalu karke phir recording karo.');savingRec=false;$('recBtn').disabled=false;return}
+ setStatus('⏳ Recording save ho rahi hai ('+mb+' MB)… app band mat karo.');
+ const Plugins=window.Capacitor&&window.Capacitor.Plugins;
+ try{
+  if(Plugins&&Plugins.Filesystem){
+   const FS=Plugins.Filesystem,path='recordings/'+fileName;
+   const CH=1024*1024;let first=true;
+   for(let off=0;off<blob.size;off+=CH){
+    const b64=await blobToBase64(blob.slice(off,off+CH));
+    if(first){await FS.writeFile({path,data:b64,directory:'DATA',recursive:true});first=false}
+    else await FS.appendFile({path,data:b64,directory:'DATA'});
+   }
+   const uriRes=await FS.getUri({path,directory:'DATA'});
+   lastRecUri=uriRes.uri;
+   $('lastRecRow').style.display='flex';
+   if(Plugins.MediaSaver&&Plugins.MediaSaver.saveToGallery){
+    const r=await Plugins.MediaSaver.saveToGallery({path:lastRecUri,fileName,mimeType:mime});
+    setStatus('✅ Recording save ho gayi ('+mb+' MB). Phone me yahan milegi: '+(r.location||'Gallery')+' > '+fileName);
+    try{await FS.deleteFile({path,directory:'DATA'});lastRecUri='';$('lastRecRow').style.display='none'}catch(e){}
+   }else{
+    setStatus('✅ Recording app me save hai ('+mb+' MB). Neeche Share button se Gallery/Files me bhej do.');
+   }
+  }else{
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fileName;
+   document.body.appendChild(a);a.click();a.remove();
+   setStatus('✅ Recording download ho gayi ('+mb+' MB): '+fileName);
+  }
+ }catch(e){
+  setStatus('⚠ Gallery me save nahi hui: '+(e.message||e)+'. Neeche Share button dabakar recording Files/Gallery me save kar lo.');
+  $('lastRecRow').style.display='flex';
+ }
+ savingRec=false;$('recBtn').disabled=false;refreshBothBtn();
+}
+async function shareLastRec(){
+ const Plugins=window.Capacitor&&window.Capacitor.Plugins;
+ if(Plugins&&Plugins.Share&&lastRecUri){
+  try{await Plugins.Share.share({title:'Live Stream Recording',files:[lastRecUri]});return}catch(e){}
+ }
+ alert('Pehle ek recording karo, phir share hoga.');
 }
 
 function copyText(id){

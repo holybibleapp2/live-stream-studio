@@ -21,15 +21,27 @@ jobs:
       - name: Capacitor Android
         run: |
           npx cap add android
-          sed -i -E 's/versionCode [0-9]+/versionCode 3/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]*"/versionName "1.2"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 4/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]*"/versionName "1.3"/' android/app/build.gradle
           # Camera + mic permissions
           python3 - << 'PY'
           import pathlib
           p=pathlib.Path('android/app/src/main/AndroidManifest.xml'); s=p.read_text()
-          perms='<uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.WAKE_LOCK"/>'
+          perms='<uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.WAKE_LOCK"/><uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>'
           s=s.replace('<application', perms+'<application',1)
           p.write_text(s)
+          # Native MediaSaver plugin (Gallery save) + camera/mic runtime permission
+          import glob, shutil
+          dest=pathlib.Path('android/app/src/main/java/com/divinelove/livestream')
+          dest.mkdir(parents=True, exist_ok=True)
+          for f in glob.glob('native/*.java'):
+              shutil.copy(f, dest/pathlib.Path(f).name)
+          ma=dest/'MainActivity.java'; ms=ma.read_text()
+          if 'MediaSaverPlugin' not in ms:
+              ms=ms.replace('super.onCreate(savedInstanceState);',
+                  'registerPlugin(MediaSaverPlugin.class);'+chr(10)+'        super.onCreate(savedInstanceState);'+chr(10)+'        requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 7101);',1)
+              ma.write_text(ms)
+          print(ma.read_text())
           PY
           npx cap sync android
       - name: Build APK
